@@ -48,3 +48,13 @@ Depo kökünde PowerShell kullan. Kurulum komutları motora komut göndermez ve 
 
 - [Windows kaynak kodu](app/Muhtas.cs) · [Kart yazılımı](firmware/Muhtas_Drive/Muhtas_Drive.ino) · [Şema ve PCB](hardware/) · [Kurulum ve proje geçmişi](AGENTS.md)
 - Sensör ekranı ham AMG ölçümlerini gösterir. EKF, mutlak yönelim ve deneysel hata istatistikleri henüz uygulanmadı.
+
+## Sağ dönüş deneyi
+
+1. Zeminde aracın boyuna eksenini iki sabit gövde işaretiyle çiz. Başlangıç ve bitiş kağıtlarına birbirine paralel birer referans çizgisi koy. Kayma payı dahil parkuru boşalt. Önce tekerlekler havadayken dene.
+2. Giden HC-05 portunu seç ve bağlan. Sağ sınırı mekanik zorlanma olmadan ayarla. Sadece direksiyon seçimini kapat. Sürüşü aç ve araç hareketsizken WASD tuşlarını bırak.
+3. Sarı **Sağ deneyi** düğmesine bas. Düğme seçilen manuel kademeden bağımsız %25 hedefler. 0,5 s gazsız sağ komutundan sonra 1 s sağa, ardından 2 s merkeze komut verilir. Gaz kesilip kilitlenir. Motor boşa çıkınca araç biraz ilerleyebilir. Space, Esc, WASD veya pencere odağının kaybı deneyi iptal eder.
+4. Araç durunca aynı gövde eksenini tekrar işaretle. İki gövde doğrultusu arasındaki açı yönelim değişimidir. Başlangıç ve bitiş noktalarını birleştiren çizgi tek başına bu açıyı vermez. En az üç tekrar yap.
+5. CSV dosyaları Windows Belgeler/Muhtas/Deneyler klasöründedir. Faz 0 hazırlık, 1 sağ dönüş, 2 düz, 3 bitiş. Q2 satırları kartın bildirdiği PWM ve servo komutu, I satırları ham IMU ölçümleridir. pc_ms bilgisayarda geçen süre, board_query_ms kartın sorgu zamanıdır. Bunlar sensör örneğinin donanımsal zaman damgası değildir. tam/iptal dosya adı yazılım dizisinin durumudur.
+
+Süreler bilgisayar saatine göre yaklaşık değerlerdir. Q2 periyodu, Bluetooth gecikmesi, motor rampası ve servo tepkisi gerçek hareket sürelerini etkiler. Gaz yüzdesi kuvvet veya hız ölçümü değildir. Net kuvvet bağımsız ölçülmeden F=ma tek başına teorik ivme vermez.

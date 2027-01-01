@@ -18,7 +18,7 @@ class Muhtas : Form {
  SerialPort port; bool busy,armed,requested,sent,remote,ready,imu,focused;
  int level=1,speed,turn,held; readonly int[] limits={0,12,18,25,32,40};
  double[] axes=new double[9]; string msg="Bağlanmak için HC-05 portunu seç.",buf="";
- ComboBox ports=new ComboBox(); Button link,arm,stop; CheckBox rev,flip,steerOnly;
+ ComboBox ports=new ComboBox(); TurnTrial trial; Button trialBtn; Button link,arm,stop; CheckBox rev,flip,steerOnly;
  int leftSpan=30,rightSpan=30;
  Button leftMinus,leftPlus,rightMinus,rightPlus;
  static int Steering(int keys,int left,int right,bool invert){
@@ -48,8 +48,10 @@ class Muhtas : Form {
   ports.DropDownStyle=ComboBoxStyle.DropDownList;ports.Font=F(15);ports.SetBounds(608,32,122,33);ports.TabStop=false;Controls.Add(ports);
   RefreshPorts();ports.DropDown+=delegate{RefreshPorts();};
   link=Btn("Bağlan",744,26,154,40,soft,ink,delegate{if(port!=null)CloseLink("Bağlantı kapandı.");else Connect();});
-  arm=Btn("Sürüşü aç",28,543,280,56,mint,bg,delegate{Request();});
-  stop=Btn("DUR  /  SPACE",324,543,574,56,red,bg,delegate{LockNow("Durduruldu. Yeniden açmak için tuşları bırak.");});
+  arm=Btn("Sürüşü aç",28,543,225,56,mint,bg,delegate{Request();});
+  stop=Btn("DUR  /  SPACE",611,543,287,56,red,bg,delegate{LockNow("Durduruldu. Yeniden açmak için tuşları bırak.");});
+  trialBtn=Btn("Sağ deneyi   •   %25   /   1 + 2 sn",265,543,334,56,C("FFC772"),bg,delegate{BeginTrial();});
+  trialBtn.Enabled=false;
   rev=Opt("Motor yönünü tersle",48);flip=Opt("Direksiyonu tersle",224);
   leftMinus=Btn("−",132,481,36,39,soft,ink,delegate{Adjust(true,-2);});
   leftPlus=Btn("+",268,481,36,39,soft,ink,delegate{Adjust(true,2);});
@@ -67,6 +69,8 @@ class Muhtas : Form {
  protected override bool ProcessCmdKey(ref Message m,Keys data){
   Keys k=data&Keys.KeyCode;
   if(k==Keys.Space||k==Keys.Escape){LockNow("Acil durdurma. Sürüş kilitlendi.");return true;}
+  if(trial!=null && (k==Keys.W||k==Keys.A||k==Keys.S||k==Keys.D)){LockNow("Manuel müdahale. Deney iptal edildi.");return true;}
+  if(trial!=null && k>=Keys.D1 && k<=Keys.D5)return true;
   if(k>=Keys.D1&&k<=Keys.D5){level=(int)k-(int)Keys.D0;Invalidate();return true;}
   if(k==Keys.Enter)return true;
   return base.ProcessCmdKey(ref m,data);
@@ -96,9 +100,22 @@ class Muhtas : Form {
   if(old!=null)ThreadPool.QueueUserWorkItem(delegate{try{old.Dispose();}catch{}});
   link.Text="Bağlan";ports.Enabled=true;Invalidate();
  }
- void LockNow(string why){
+ bool CanTrial(){
+  return trial==null && ready && armed && remote && focused && ActiveForm==this &&
+   !steerOnly.Checked && speed==0 && turn==0 && KeysHeld()==0 && !Down(Keys.Space) && Now-last<200;
+ }
+ void BeginTrial(){
+  if(!CanTrial())return;
+  trial=new TurnTrial(Now,Steering(8,leftSpan,rightSpan,flip.Checked),Throttle(1,25,rev.Checked,false));
+  level=3;trialBtn.Enabled=false;msg="Direksiyon sağa ayarlanıyor. SPACE ile iptal.";
+ }
+ void LockNow(string why,bool complete=false){
   armed=requested=sent=false;held=0;msg=why;
-  try{if(port!=null)port.Write("!\n");}catch{}
+  try{if(port!=null)port.Write("!\n");}catch{complete=false;msg="Durdurma iletilemedi. Kartın durumunu kontrol et.";}
+  if(trial!=null){
+   var done=trial;trial=null;level=1;
+   try{done.Save(complete);}catch{msg+=" CSV yazılamadı.";}
+  }
   Invalidate();
  }
  int KeysHeld(){
@@ -120,13 +137,14 @@ class Muhtas : Form {
   var a=line.Trim().Split(',');
   if(a.Length==10&&a[0]=="I"){
    for(int j=0;j<9;j++){short v;if(!short.TryParse(a[j+1],out v))return;axes[j]=v/(j<3?100.0:16.0);}
-   lastImu=Now;imu=true;return;
+   lastImu=Now;imu=true;if(trial!=null)trial.Sample(Now,axes);return;
   }
   if(a[0]=="I"){imu=false;return;}
   uint tag;int state,pwm,angle;
   if(a.Length!=5||a[0]!="Q2"||!uint.TryParse(a[1],out tag)||!int.TryParse(a[2],out state)||!int.TryParse(a[3],out pwm)||!int.TryParse(a[4],out angle))return;
   if(!ready)msg="Bağlandı. İlk denemede tekerlekleri yerden kaldır.";
   ready=true;last=Now;remote=state==1;speed=pwm;turn=angle;
+  if(trial!=null)trial.Report(Now,tag,remote,speed,turn);
   if(remote&&!requested&&!armed){LockNow("Kart kilitleniyor…");return;}
   if(armed&&!remote){LockNow("Kart sürüşü kapattı. Bağlantıyı kontrol et.");return;}
   if(requested&&sent&&remote){armed=true;requested=false;msg=steerOnly.Checked?"Kalibrasyon: A ve D ile dene. Sınırı değiştirmek için SPACE.":"WASD tuşlarına basılı tut. Bıraktığında gaz kesilir.";}
@@ -138,6 +156,12 @@ class Muhtas : Form {
   }else if(armed){
    int gas=Throttle(held,limits[level],rev.Checked,steerOnly.Checked);
    int wheel=Steering(held,leftSpan,rightSpan,flip.Checked);
+   if(trial!=null){
+    if(held!=0||steerOnly.Checked||!trial.Output(Now,out gas,out wheel)){
+     LockNow("Deney durdu. Komut veya kart yanıtını kontrol et.");return;
+    }
+    held=(gas!=0?1:0)|(wheel!=0?8:0);
+   }
    port.Write(Frame('D',tag,gas,wheel));
   }
  }
@@ -145,6 +169,16 @@ class Muhtas : Form {
  void TickDrive(){
   if(port!=null)try{
    if((armed||requested)&&(!focused||ActiveForm!=this||Down(Keys.Space)||Now-last>260))LockNow("Bağlantı veya odak kayboldu. Sürüş kilitlendi.");
+   if(trial!=null){
+    long now=Now;int phase=trial.Phase(now);
+    if(KeysHeld()!=0||Down(Keys.Escape))LockNow("Deney iptal edildi.");
+    else if(phase==3){
+     bool ok=trial.StraightSeen;
+     LockNow(ok?"Deney bitti. Gaz kesildi. Kayıt: Belgeler / Muhtas / Deneyler":"Düz sürüş teyit edilemedi. Deney durduruldu.",ok);
+    }else{
+     msg=phase==0?"Direksiyon sağa ayarlanıyor. SPACE ile iptal.":phase==1?"Sağa dönüş   •   Hedef %25   •   SPACE ile iptal":"Düz sürüş   •   Hedef %25   •   SPACE ile iptal";
+    }
+   }
    if(requested&&Now-started>650)LockNow("Kart onay vermedi. Tekrar dene.");
    if(port.BytesToRead>0){
     buf+=port.ReadExisting();int n;
@@ -155,6 +189,8 @@ class Muhtas : Form {
   }catch{CloseLink("Bluetooth bağlantısı kesildi. Sürüş kilitlendi.");}
   if(Now-drawn<60)return;drawn=Now;
   ready=port!=null&&Now-last<260;imu=imu&&Now-lastImu<1200;
+  trialBtn.Enabled=CanTrial();
+  trialBtn.Text=trial==null?"Sağ deneyi   •   %25   /   1 + 2 sn":"Deney   •   "+(Math.Max(0,TurnTrial.End-trial.Age(Now))/1000.0).ToString("0.0")+" sn";
   arm.Enabled=ready||armed||requested;arm.Text=armed||requested?"Sürüşü kilitle":"Sürüşü aç";
   string title="MÜHTAS   •   "+(ready?ports.Text+"   |   "+(imu?"BNO055 canlı":"Sensör bekleniyor")+"   |   "+(armed?"Sürüş açık":"Kilitli"):"Araç kumandası");if(Text!=title)Text=title;
   bool tune=!armed&&!requested&&!remote;
@@ -163,7 +199,7 @@ class Muhtas : Form {
   rightMinus.Enabled=tune&&rightSpan>10;rightPlus.Enabled=tune&&rightSpan<50;Invalidate();
  }
  protected override void OnMouseDown(MouseEventArgs e){
-  base.OnMouseDown(e);if(e.Y>=359&&e.Y<=404&&e.X>=48&&e.X<393)level=1+(e.X-48)/69;
+  base.OnMouseDown(e);if(trial==null&&e.Y>=359&&e.Y<=404&&e.X>=48&&e.X<393)level=1+(e.X-48)/69;
  }
  protected override void OnPaint(PaintEventArgs e){
   var g=e.Graphics;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
@@ -194,6 +230,7 @@ class Muhtas : Form {
  }
  [STAThread] static void Main(string[] args){
   if(args.Length>0&&args[0]=="test"){
+   if(!TurnTrial.Test())Environment.Exit(3);
    if(Axis(3,1,2)!=0||Axis(0,1,2)!=0||Axis(2,1,2)!=-1||Axis(1,1,2)!=1||Axis(8,8,4)!=1)Environment.Exit(1);
    if(Steering(4,30,40,false)!=-30||Steering(8,30,40,false)!=40||Steering(12,30,40,false)!=0||Steering(4,30,40,true)!=30||Throttle(1,12,false,false)!=12||Throttle(2,12,false,false)!=-12||Throttle(1,12,false,true)!=0)Environment.Exit(2);
    System.IO.Directory.CreateDirectory("work");

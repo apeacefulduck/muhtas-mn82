@@ -8,7 +8,7 @@ if not exist "%CSC%" (
   goto fail
 )
 if not exist bin mkdir bin
-"%CSC%" /nologo /optimize+ /target:winexe /out:bin\Muhtas.exe app\Muhtas.cs
+"%CSC%" /nologo /optimize+ /target:winexe /out:bin\Muhtas.exe app\Muhtas.cs app\TurnTrial.cs
 if errorlevel 1 goto fail
 start "" /wait "bin\Muhtas.exe" test
 if errorlevel 1 goto fail
