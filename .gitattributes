@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.kicad_pcb -text
+*.kicad_sch -text
+hardware/*.kicad_* whitespace=cr-at-eol

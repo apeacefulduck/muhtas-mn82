@@ -1,0 +1,13 @@
+/work/
+/bin/
+*.exe
+*.pdb
+*.log
+*.lck
+*.kicad_prl
+*-backups/
+.vs/
+.vscode/
+.env
+.env.*
+.DS_Store
